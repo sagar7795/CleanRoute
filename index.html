@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CleanRoute: public garbage collection monitor</title>
+<style>
+:root{--ink:#18281f;--mute:#5d6c63;--paper:#f2f5f2;--card:#fff;--line:#d5ddd6;--leaf:#2a7a4b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:980px;margin:0 auto}
+header{background:var(--ink);color:#fff;padding:20px 16px 0}
+h1{margin:0;font-size:28px;letter-spacing:-.02em}
+header p{margin:4px 0 14px;color:#b9cabf;max-width:60ch}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:#b9cabf;padding:10px 14px;border-radius:8px 8px 0 0}
+nav button[aria-selected=true]{background:var(--paper);color:var(--ink)}
+main{padding:20px 16px 8px}
+h2{font-size:22px;margin:0 0 14px}h3{font-size:18px;margin:26px 0 10px}
+small{display:block;color:var(--mute)}
+.hero{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:20px}
+.hero h2{font-size:26px;letter-spacing:-.01em}
+.bar{display:flex;gap:4px;height:28px}.bar i{flex:1;border-radius:4px}
+.legend{margin:12px 0 0;display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-block;font-size:13px;font-weight:600;color:var(--c);border:1.5px solid var(--c);border-radius:999px;padding:1px 10px;white-space:nowrap}
+.srch{display:block;margin-bottom:14px;font-weight:600}
+input,select,textarea{display:block;width:100%;font:inherit;padding:10px 12px;margin-top:6px;border:1px solid #8c9a91;border-radius:8px;background:#fff;color:var(--ink)}
+.grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.card b{display:block}
+.form{max-width:520px;display:grid;gap:14px}.form label{font-weight:600}
+button{font:inherit;font-weight:600;padding:8px 14px;border-radius:8px;border:1.5px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
+button.pri{background:var(--leaf);border-color:var(--leaf);color:#fff}
+button[aria-pressed=true]{background:var(--ink);color:#fff}
+.btns{display:flex;gap:6px;flex-wrap:wrap}.btns button{padding:4px 10px;font-size:14px}
+:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:16px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--mute)}
+.kpi b{display:block;font-size:30px;color:var(--ink)}
+.row{display:grid;grid-template-columns:140px 1fr 28px;gap:10px;align-items:center;margin:6px 0}
+.tr{background:#dfe6e0;height:12px;border-radius:6px;overflow:hidden}.tr i{display:block;height:100%;background:var(--leaf)}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+.foot{color:var(--mute);font-size:14px;padding:0 16px 40px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,40px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+@media print{header,.no-print,.foot,#toast{display:none}body{background:#fff}}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>CleanRoute</h1>
+<p>See whether your ward’s garbage has been collected today, and tell the city when it hasn’t.</p>
+<nav role="tablist" id="nav"></nav>
+</div></header>
+<main class="wrap" id="v"></main>
+<p class="wrap foot">Demo build: statuses and reports are saved in this browser only. Connect a free database to share them between users.</p>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $=s=>document.querySelector(s);
+const TABS=[['today','Ward status'],['report','Report a problem'],['staff','Staff'],['summary','Summary report']];
+const ST=['Pending','On the way','Collected','Missed'];
+const COL={'Pending':'#66736b','On the way':'#2c6a9c','Collected':'#2a7a4b','Missed':'#b83a2b'};
+const IC={'Pending':'○','On the way':'◐','Collected':'✓','Missed':'✕'};
+const TYPES=['Missed pickup','Overflowing bin','Illegal dumping','Bad smell or hazard'];
+const KEY='cleanroute.v1';
+let tab='today',q='',staff=false,S;
+
+function seed(){const n=Date.now(),m=6e4;return{nid:4,wards:[
+{id:1,name:'Lakeview',time:'06:30',st:'Collected',at:n-150*m},
+{id:2,name:'Market Road',time:'07:00',st:'Collected',at:n-100*m},
+{id:3,name:'Green Park',time:'07:30',st:'On the way',at:n-20*m},
+{id:4,name:'Temple Street',time:'08:00',st:'Missed',at:n-45*m},
+{id:5,name:'Station Area',time:'08:30',st:'Pending',at:n-300*m},
+{id:6,name:'Riverside',time:'09:00',st:'Pending',at:n-300*m}],
+issues:[
+{id:1,w:4,type:'Missed pickup',txt:'The lane behind the temple was skipped again.',st:'Open',at:n-40*m},
+{id:2,w:2,type:'Overflowing bin',txt:'The community bin near the bus stop is overflowing.',st:'Open',at:n-200*m},
+{id:3,w:1,type:'Illegal dumping',txt:'Construction waste dumped on the empty plot.',st:'Resolved',at:n-1500*m}]}}
+function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=S&&S.wards?S:seed()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+const chip=s=>`<span class="chip" style="--c:${COL[s]}">${IC[s]} ${s}</span>`;
+const openN=w=>S.issues.filter(i=>i.w==w&&i.st=='Open').length;
+const totN=w=>S.issues.filter(i=>i.w==w).length;
+const iss=(i,r)=>`<li class="card"><div><b>${i.type}</b><small>Ward ${i.w}, ${ago(i.at)}</small></div><span class="chip" style="--c:${i.st=='Open'?'#8f5f00':'#2a7a4b'}">${i.st}</span><small>${esc(i.txt)}</small>${r?`<button data-r="${i.id}">Mark resolved</button>`:''}</li>`;
+
+const lst=()=>{const k=q.toLowerCase(),l=S.wards.filter(w=>('ward '+w.id+' '+w.name).toLowerCase().includes(k));
+return l.map(w=>{const o=openN(w.id);return `<li class="card"><div><b>${esc(w.name)}</b><small>Ward ${w.id}, due ${w.time}</small></div>${chip(w.st)}<small>Updated ${ago(w.at)}${o?`, ${o} open report${o>1?'s':''}`:''}</small></li>`}).join('')||'<li>No ward matches your search.</li>'};
+
+function vToday(){const n=S.wards.length,d=S.wards.filter(w=>w.st=='Collected').length;
+return `<section class="hero"><h2>${d} of ${n} wards collected today</h2>
+<div class="bar" role="img" aria-label="Collection status of each ward">${S.wards.map(w=>`<i title="${esc(w.name)}: ${w.st}" style="background:${COL[w.st]}"></i>`).join('')}</div>
+<p class="legend">${ST.map(s=>chip(s)).join('')}</p></section>
+<label class="srch">Find your ward<input id="q" type="search" value="${esc(q)}" placeholder="Type a ward number or area name"></label>
+<ul class="grid" id="list">${lst()}</ul>`}
+
+function vReport(){return `<h2>Report a problem</h2>
+<form id="f" class="form">
+<label>Ward<select name="w">${S.wards.map(w=>`<option value="${w.id}">Ward ${w.id}, ${esc(w.name)}</option>`).join('')}</select></label>
+<label>What is wrong?<select name="type">${TYPES.map(t=>`<option>${t}</option>`).join('')}</select></label>
+<label>Details and nearest landmark<textarea name="txt" rows="3" maxlength="300" required></textarea></label>
+<button class="pri">Send report</button></form>
+<h3>Latest reports</h3><ul class="grid">${S.issues.slice().reverse().slice(0,8).map(i=>iss(i)).join('')}</ul>`}
+
+function vStaff(){
+if(!staff)return `<h2>Staff sign-in</h2><form id="pin" class="form"><label>PIN<input name="p" type="password" inputmode="numeric" autocomplete="off" required></label><button class="pri">Sign in</button><small>Demo PIN: 1234. A PIN stored in page code is not secure, so use a real login for a live service.</small></form>`;
+return `<h2>Update collection status</h2>
+<ul class="grid">${S.wards.map(w=>`<li class="card"><div><b>${esc(w.name)}</b><small>Ward ${w.id}</small></div>${chip(w.st)}<div class="btns">${ST.map(s=>`<button data-w="${w.id}" data-s="${s}"${s==w.st?' aria-pressed="true"':''}>${s}</button>`).join('')}</div></li>`).join('')}</ul>
+<h3>Open reports</h3><ul class="grid">${S.issues.filter(i=>i.st=='Open').map(i=>iss(i,1)).join('')||'<li>No open reports.</li>'}</ul>
+<p><button data-act="out">Sign out</button> <button data-act="reset">Reset demo data</button></p>`}
+
+function vSum(){const n=S.wards.length,c=k=>S.wards.filter(w=>w.st==k).length,o=S.issues.filter(i=>i.st=='Open').length;
+const by=TYPES.map(t=>[t,S.issues.filter(i=>i.type==t).length]),mx=Math.max(1,...by.map(b=>b[1]));
+return `<div><h2>Collection summary report</h2><small>Generated ${new Date().toLocaleString()}</small>
+<div class="kpi"><div><b>${Math.round(c('Collected')/n*100)}%</b>wards collected</div><div><b>${c('Missed')}</b>wards missed</div><div><b>${o}</b>open reports</div><div><b>${S.issues.length-o}</b>resolved reports</div></div>
+<h3>Reports by type</h3>${by.map(([t,v])=>`<div class="row"><span>${t}</span><span class="tr"><i style="width:${v/mx*100}%"></i></span><b>${v}</b></div>`).join('')}
+<h3>Ward table</h3><div class="sc"><table><tr><th>Ward</th><th>Area</th><th>Due</th><th>Status</th><th>Open</th><th>Total</th></tr>${S.wards.map(w=>`<tr><td>${w.id}</td><td>${esc(w.name)}</td><td>${w.time}</td><td>${w.st}</td><td>${openN(w.id)}</td><td>${totN(w.id)}</td></tr>`).join('')}</table></div></div>
+<p class="no-print"><button class="pri" data-act="csvw">Download ward CSV</button> <button data-act="csvi">Download reports CSV</button> <button data-act="print">Print report</button></p>`}
+
+function draw(){
+$('#nav').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-t="${k}" aria-selected="${k==tab}">${l}</button>`).join('');
+$('#v').innerHTML={today:vToday,report:vReport,staff:vStaff,summary:vSum}[tab]()}
+function say(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(say.x);say.x=setTimeout(()=>t.classList.remove('on'),2600)}
+function csv(rows,name){const t=rows.map(r=>r.map(c=>{c=String(c);if(/^[=+\-@]/.test(c))c="'"+c;return '"'+c.replace(/"/g,'""')+'"'}).join(',')).join('\n');
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=name;a.click()}
+
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
+if(D.t){tab=D.t;draw();return}
+if(D.w){const w=S.wards.find(x=>x.id==D.w);w.st=D.s;w.at=Date.now();save();draw();say(w.name+' marked '+w.st);return}
+if(D.r){S.issues.find(i=>i.id==D.r).st='Resolved';save();draw();say('Report resolved');return}
+const a=D.act;
+if(a=='out'){staff=false;draw()}
+if(a=='reset'){S=seed();save();draw();say('Demo data reset')}
+if(a=='print')print();
+if(a=='csvw')csv([['Ward','Area','Due','Status','Open reports','Total reports'],...S.wards.map(w=>[w.id,w.name,w.time,w.st,openN(w.id),totN(w.id)])],'ward-summary.csv');
+if(a=='csvi')csv([['ID','Ward','Type','Details','Status','Reported'],...S.issues.map(i=>[i.id,i.w,i.type,i.txt,i.st,new Date(i.at).toISOString()])],'reports.csv')});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=new FormData(f);
+if(f.id=='pin'){if(d.get('p')=='1234'){staff=true;draw()}else say('Wrong PIN. Try again.')}
+if(f.id=='f'){S.issues.push({id:S.nid++,w:+d.get('w'),type:d.get('type'),txt:d.get('txt').trim(),st:'Open',at:Date.now()});save();draw();say('Report sent. Thank you.')}});
+document.addEventListener('input',e=>{if(e.target.id=='q'){q=e.target.value;$('#list').innerHTML=lst()}});
+load();draw();
+</script>
+</body>
+</html>
