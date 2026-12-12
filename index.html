@@ -107,7 +107,7 @@ function vReport(){return `<h2>Report a problem</h2>
 <h3>Latest reports</h3><ul class="grid">${S.issues.slice().reverse().slice(0,8).map(i=>iss(i)).join('')}</ul>`}
 
 function vStaff(){
-if(!staff)return `<h2>Staff sign-in</h2><form id="pin" class="form"><label>PIN<input name="p" type="password" inputmode="numeric" autocomplete="off" required></label><button class="pri">Sign in</button><small>Demo PIN: 1234. A PIN stored in page code is not secure, so use a real login for a live service.</small></form>`;
+if(!staff)return `<h2>Staff sign-in</h2><form id="pin" class="form"><label>PIN<input name="p" type="password" inputmode="numeric" autocomplete="off" required></label><button class="pri">Sign in</button><small></small></form>`;
 return `<h2>Update collection status</h2>
 <ul class="grid">${S.wards.map(w=>`<li class="card"><div><b>${esc(w.name)}</b><small>Ward ${w.id}</small></div>${chip(w.st)}<div class="btns">${ST.map(s=>`<button data-w="${w.id}" data-s="${s}"${s==w.st?' aria-pressed="true"':''}>${s}</button>`).join('')}</div></li>`).join('')}</ul>
 <h3>Open reports</h3><ul class="grid">${S.issues.filter(i=>i.st=='Open').map(i=>iss(i,1)).join('')||'<li>No open reports.</li>'}</ul>
